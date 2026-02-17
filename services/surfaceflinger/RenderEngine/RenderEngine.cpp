@@ -35,6 +35,24 @@ using namespace android::hardware::configstore::V1_0;
 
 extern "C" EGLAPI const char* eglQueryStringImplementationANDROID(EGLDisplay dpy, EGLint name);
 
+void write_klog(char *message)
+{
+	int fd;
+	char buffer[4096];
+
+	fd = open("/dev/kmsg", O_RDWR);
+	if( fd<0 ) {
+		printf("problem opening /dev/kmsg\n");
+		return;
+	}
+	strcpy(buffer, "RenderEngine : ");
+	strcat(buffer, message);
+	strcat(buffer, "\n");
+	write(fd, buffer, strlen(buffer)+1);
+	close(fd);
+}
+
+
 // ---------------------------------------------------------------------------
 namespace android {
 namespace RE {
@@ -45,16 +63,22 @@ RenderEngine::~RenderEngine() = default;
 namespace impl {
 
 std::unique_ptr<RenderEngine> RenderEngine::create(int hwcFormat, uint32_t featureFlags) {
+    char buff1[4096];
+    sprintf(buff1, "create(%d, %d)", hwcFormat, featureFlags);
+    write_klog(buff1);
+
     // initialize EGL for the default display
     EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     if (!eglInitialize(display, nullptr, nullptr)) {
         LOG_ALWAYS_FATAL("failed to initialize EGL");
     }
 
+    write_klog((char *)"Create 2");
     GLExtensions& extensions = GLExtensions::getInstance();
     extensions.initWithEGLStrings(eglQueryStringImplementationANDROID(display, EGL_VERSION),
                                   eglQueryStringImplementationANDROID(display, EGL_EXTENSIONS));
 
+    write_klog((char *)"Create 3");
     // The code assumes that ES2 or later is available if this extension is
     // supported.
     EGLConfig config = EGL_NO_CONFIG;
@@ -62,6 +86,7 @@ std::unique_ptr<RenderEngine> RenderEngine::create(int hwcFormat, uint32_t featu
         config = chooseEglConfig(display, hwcFormat, /*logConfig*/ true);
     }
 
+    write_klog((char *)"Create 4");
     EGLint renderableType = 0;
     if (config == EGL_NO_CONFIG) {
         renderableType = EGL_OPENGL_ES2_BIT;
@@ -77,6 +102,7 @@ std::unique_ptr<RenderEngine> RenderEngine::create(int hwcFormat, uint32_t featu
         LOG_ALWAYS_FATAL("no supported EGL_RENDERABLE_TYPEs");
     }
 
+    write_klog((char *)"Create 5");
     std::vector<EGLint> contextAttributes;
     contextAttributes.reserve(6);
     contextAttributes.push_back(EGL_CONTEXT_CLIENT_VERSION);
@@ -90,6 +116,7 @@ std::unique_ptr<RenderEngine> RenderEngine::create(int hwcFormat, uint32_t featu
 
     EGLContext ctxt = eglCreateContext(display, config, nullptr, contextAttributes.data());
 
+    write_klog((char *)"Create 6");
     // if can't create a GL context, we can only abort.
     LOG_ALWAYS_FATAL_IF(ctxt == EGL_NO_CONTEXT, "EGLContext creation failed");
 
@@ -112,6 +139,7 @@ std::unique_ptr<RenderEngine> RenderEngine::create(int hwcFormat, uint32_t featu
     GlesVersion version = parseGlesVersion(extensions.getVersion());
 
     // initialize the renderer while GL is current
+    write_klog((char *)"Create 7");
 
     std::unique_ptr<RenderEngine> engine;
     switch (version) {
@@ -125,6 +153,7 @@ std::unique_ptr<RenderEngine> RenderEngine::create(int hwcFormat, uint32_t featu
             break;
     }
     engine->setEGLHandles(display, config, ctxt);
+    write_klog((char *)"Create 8");
 
     ALOGI("OpenGL ES informations:");
     ALOGI("vendor    : %s", extensions.getVendor());
@@ -136,6 +165,7 @@ std::unique_ptr<RenderEngine> RenderEngine::create(int hwcFormat, uint32_t featu
 
     eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     eglDestroySurface(display, dummy);
+    write_klog((char *)"Create 9");
 
     return engine;
 }
